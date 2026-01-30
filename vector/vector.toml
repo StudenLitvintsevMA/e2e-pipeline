@@ -1,0 +1,48 @@
+data_dir = "/var/lib/vector"
+
+[sources.kafka]
+type = "kafka"
+bootstrap_servers = "kafka:29092"
+topics = ["events"]
+group_id = "vector"
+decoding.codec = "json"
+
+[transforms.enrich]
+type = "remap"
+inputs = ["kafka"]
+source = '''
+.raw = encode_json(.)
+
+.user_id = to_int!(.user_id)
+.product_id = to_int!(.product_id)
+.price = to_float!(.price)
+.latency_ms = to_int!(.latency_ms)
+.status_code = to_int!(.status_code)
+
+.session_id = string!(.session_id)
+.event_type = string!(.event_type)
+.country = string!(.country)
+.device = string!(.device)
+.utm_source = string!(.utm_source)
+
+# RFC3339 (2026-01-30T07:54:57.436Z) -> ClickHouse DateTime64(3) string
+ts_parsed = parse_timestamp!(string!(.ts), format: "%+")
+.ts = format_timestamp!(ts_parsed, format: "%F %T%.3f")
+'''
+
+[sinks.clickhouse]
+type = "clickhouse"
+inputs = ["enrich"]
+endpoint = "http://clickhouse:8123"
+database = "analytics"
+table = "events"
+
+auth.strategy = "basic"
+auth.user = "default"
+auth.password = ""
+
+format = "json_each_row"
+
+batch.max_events = 2000
+batch.timeout_secs = 2
+
